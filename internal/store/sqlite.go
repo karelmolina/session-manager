@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 var ErrDatabaseNotFound = errors.New("database not found")
