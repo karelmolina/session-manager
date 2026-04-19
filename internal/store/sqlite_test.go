@@ -20,21 +20,21 @@ func setupTestDB(t *testing.T) *sql.DB {
 
 	schema := `
 		CREATE TABLE project (
-			id INTEGER PRIMARY KEY,
+			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
 			worktree TEXT NOT NULL,
 			time_updated INTEGER NOT NULL
 		);
 		CREATE TABLE session (
-			id INTEGER PRIMARY KEY,
-			project_id INTEGER NOT NULL REFERENCES project(id),
+			id TEXT PRIMARY KEY,
+			project_id TEXT NOT NULL REFERENCES project(id),
 			title TEXT NOT NULL,
 			time_created INTEGER NOT NULL,
 			time_updated INTEGER NOT NULL
 		);
 		CREATE TABLE message (
 			id INTEGER PRIMARY KEY,
-			session_id INTEGER NOT NULL REFERENCES session(id),
+			session_id TEXT NOT NULL REFERENCES session(id),
 			role TEXT NOT NULL,
 			content TEXT NOT NULL,
 			time_created INTEGER NOT NULL
@@ -65,9 +65,9 @@ func TestNew_ValidDB(t *testing.T) {
 	}
 
 	schema := `
-		CREATE TABLE project (id INTEGER PRIMARY KEY, name TEXT, worktree TEXT, time_updated INTEGER);
-		CREATE TABLE session (id INTEGER PRIMARY KEY, project_id INTEGER, title TEXT, time_created INTEGER, time_updated INTEGER);
-		CREATE TABLE message (id INTEGER PRIMARY KEY, session_id INTEGER, role TEXT, content TEXT, time_created INTEGER);
+		CREATE TABLE project (id TEXT PRIMARY KEY, name TEXT, worktree TEXT, time_updated INTEGER);
+		CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, title TEXT, time_created INTEGER, time_updated INTEGER);
+		CREATE TABLE message (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, time_created INTEGER);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		t.Fatalf("creating schema: %v", err)
@@ -123,29 +123,29 @@ func TestSQLiteStore_ListProjects(t *testing.T) {
 		{
 			name: "single project with no sessions",
 			setup: func(db *sql.DB) {
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (1, 'MyProject', '/home/user/project', 1000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'MyProject', '/home/user/project', 1000)`)
 			},
 			want: []Project{
-				{ID: 1, Name: "MyProject", Worktree: "/home/user/project", SessionCount: 0},
+				{ID: "1", Name: "MyProject", Worktree: "/home/user/project", SessionCount: 0},
 			},
 		},
 		{
 			name: "multiple projects ordered by time_updated desc",
 			setup: func(db *sql.DB) {
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (1, 'OldProject', '/old', 1000)`)
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (2, 'NewProject', '/new', 2000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'OldProject', '/old', 1000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('2', 'NewProject', '/new', 2000)`)
 				// Add sessions
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (1, 2, 'Session A', 500, 1500)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (2, 2, 'Session B', 600, 1600)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (3, 1, 'Session C', 700, 1700)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('1', '2', 'Session A', 500, 1500)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('2', '2', 'Session B', 600, 1600)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('3', '1', 'Session C', 700, 1700)`)
 				// Add messages
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (1, 1, 'user', 'hello', 100)`)
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (2, 1, 'assistant', 'hi', 200)`)
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (3, 2, 'user', 'hey', 300)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (1, '1', 'user', 'hello', 100)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (2, '1', 'assistant', 'hi', 200)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (3, '2', 'user', 'hey', 300)`)
 			},
 			want: []Project{
-				{ID: 2, Name: "NewProject", Worktree: "/new", SessionCount: 2},
-				{ID: 1, Name: "OldProject", Worktree: "/old", SessionCount: 1},
+				{ID: "2", Name: "NewProject", Worktree: "/new", SessionCount: 2},
+				{ID: "1", Name: "OldProject", Worktree: "/old", SessionCount: 1},
 			},
 		},
 	}
@@ -166,7 +166,7 @@ func TestSQLiteStore_ListProjects(t *testing.T) {
 			}
 			for i := range got {
 				if got[i].ID != tt.want[i].ID {
-					t.Errorf("project[%d].ID = %d, want %d", i, got[i].ID, tt.want[i].ID)
+					t.Errorf("project[%d].ID = %s, want %s", i, got[i].ID, tt.want[i].ID)
 				}
 				if got[i].Name != tt.want[i].Name {
 					t.Errorf("project[%d].Name = %q, want %q", i, got[i].Name, tt.want[i].Name)
@@ -185,48 +185,48 @@ func TestSQLiteStore_ListProjects(t *testing.T) {
 func TestSQLiteStore_ListSessions(t *testing.T) {
 	tests := []struct {
 		name      string
-		projectID int64
+		projectID string
 		setup     func(*sql.DB)
 		want      []Session
 		wantErr   bool
 	}{
 		{
 			name:      "no sessions for project",
-			projectID: 1,
+			projectID: "1",
 			setup: func(db *sql.DB) {
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (1, 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
 			},
 			want: []Session{},
 		},
 		{
 			name:      "sessions ordered by time_updated desc",
-			projectID: 1,
+			projectID: "1",
 			setup: func(db *sql.DB) {
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (1, 'Proj', '/proj', 1000)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (1, 1, 'Old Session', 100, 1000)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (2, 1, 'New Session', 200, 2000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('1', '1', 'Old Session', 100, 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('2', '1', 'New Session', 200, 2000)`)
 				// Messages for session 2
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (1, 2, 'user', 'msg1', 100)`)
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (2, 2, 'user', 'msg2', 200)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (1, '2', 'user', 'msg1', 100)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (2, '2', 'user', 'msg2', 200)`)
 				// Messages for session 1
-				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (3, 1, 'user', 'msg3', 300)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (3, '1', 'user', 'msg3', 300)`)
 			},
 			want: []Session{
-				{ID: 2, Title: "New Session", TimeCreated: time.Unix(200, 0), TimeUpdated: time.Unix(2000, 0), MessageCount: 2},
-				{ID: 1, Title: "Old Session", TimeCreated: time.Unix(100, 0), TimeUpdated: time.Unix(1000, 0), MessageCount: 1},
+				{ID: "2", Title: "New Session", TimeCreated: time.Unix(200, 0), TimeUpdated: time.Unix(2000, 0), MessageCount: 2},
+				{ID: "1", Title: "Old Session", TimeCreated: time.Unix(100, 0), TimeUpdated: time.Unix(1000, 0), MessageCount: 1},
 			},
 		},
 		{
 			name:      "only sessions for specific project",
-			projectID: 1,
+			projectID: "1",
 			setup: func(db *sql.DB) {
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (1, 'Proj1', '/p1', 1000)`)
-				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES (2, 'Proj2', '/p2', 2000)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (1, 1, 'S1', 100, 1000)`)
-				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES (2, 2, 'S2', 200, 2000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj1', '/p1', 1000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('2', 'Proj2', '/p2', 2000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('1', '1', 'S1', 100, 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('2', '2', 'S2', 200, 2000)`)
 			},
 			want: []Session{
-				{ID: 1, Title: "S1", TimeCreated: time.Unix(100, 0), TimeUpdated: time.Unix(1000, 0), MessageCount: 0},
+				{ID: "1", Title: "S1", TimeCreated: time.Unix(100, 0), TimeUpdated: time.Unix(1000, 0), MessageCount: 0},
 			},
 		},
 	}
@@ -240,14 +240,14 @@ func TestSQLiteStore_ListSessions(t *testing.T) {
 			store := &SQLiteStore{db: db}
 			got, err := store.ListSessions(tt.projectID)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("ListSessions(%d) error = %v, wantErr %v", tt.projectID, err, tt.wantErr)
+				t.Fatalf("ListSessions(%s) error = %v, wantErr %v", tt.projectID, err, tt.wantErr)
 			}
 			if len(got) != len(tt.want) {
-				t.Fatalf("ListSessions(%d) got %d sessions, want %d", tt.projectID, len(got), len(tt.want))
+				t.Fatalf("ListSessions(%s) got %d sessions, want %d", tt.projectID, len(got), len(tt.want))
 			}
 			for i := range got {
 				if got[i].ID != tt.want[i].ID {
-					t.Errorf("session[%d].ID = %d, want %d", i, got[i].ID, tt.want[i].ID)
+					t.Errorf("session[%d].ID = %s, want %s", i, got[i].ID, tt.want[i].ID)
 				}
 				if got[i].Title != tt.want[i].Title {
 					t.Errorf("session[%d].Title = %q, want %q", i, got[i].Title, tt.want[i].Title)

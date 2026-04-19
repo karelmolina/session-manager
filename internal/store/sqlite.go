@@ -72,7 +72,7 @@ func (s *SQLiteStore) ListProjects() ([]Project, error) {
 	return projects, rows.Err()
 }
 
-func (s *SQLiteStore) ListSessions(projectID int64) ([]Session, error) {
+func (s *SQLiteStore) ListSessions(projectID string) ([]Session, error) {
 	rows, err := s.db.Query(`
 		SELECT 
 			s.id,

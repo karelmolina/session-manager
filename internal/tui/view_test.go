@@ -29,16 +29,16 @@ func TestView_Empty(t *testing.T) {
 func TestView_Populated(t *testing.T) {
 	mock := &mockStore{
 		projects: []store.Project{
-			{ID: 1, Name: "Project A", SessionCount: 2},
-			{ID: 2, Name: "Project B", SessionCount: 1},
+			{ID: "1", Name: "Project A", SessionCount: 2},
+			{ID: "2", Name: "Project B", SessionCount: 1},
 		},
-		sessions: map[int64][]store.Session{
-			1: {
-				{ID: 10, Title: "Session 1", MessageCount: 5},
-				{ID: 11, Title: "Session 2", MessageCount: 3},
+		sessions: map[string][]store.Session{
+			"1": {
+				{ID: "10", Title: "Session 1", MessageCount: 5},
+				{ID: "11", Title: "Session 2", MessageCount: 3},
 			},
-			2: {
-				{ID: 20, Title: "Session 3", MessageCount: 1},
+			"2": {
+				{ID: "20", Title: "Session 3", MessageCount: 1},
 			},
 		},
 	}
@@ -46,7 +46,7 @@ func TestView_Populated(t *testing.T) {
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
-	m.expanded[1] = true
+	m.expanded["1"] = true
 	m.rebuildItems()
 	assertGolden(t, "populated", m.View())
 }

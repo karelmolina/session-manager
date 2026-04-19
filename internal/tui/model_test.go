@@ -11,7 +11,7 @@ import (
 // mockStore is a test double for store.SessionStore.
 type mockStore struct {
 	projects []store.Project
-	sessions map[int64][]store.Session
+	sessions map[string][]store.Session
 	err      error
 }
 
@@ -22,7 +22,7 @@ func (m *mockStore) ListProjects() ([]store.Project, error) {
 	return m.projects, nil
 }
 
-func (m *mockStore) ListSessions(projectID int64) ([]store.Session, error) {
+func (m *mockStore) ListSessions(projectID string) ([]store.Session, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -47,8 +47,8 @@ func TestModel_Init(t *testing.T) {
 func TestModel_Update_KeyNavigation(t *testing.T) {
 	mock := &mockStore{
 		projects: []store.Project{
-			{ID: 1, Name: "Project A"},
-			{ID: 2, Name: "Project B"},
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
 		},
 	}
 	m := NewModel(mock)
@@ -100,7 +100,7 @@ func TestModel_Update_KeyNavigation(t *testing.T) {
 func TestModel_Update_CursorBounds(t *testing.T) {
 	mock := &mockStore{
 		projects: []store.Project{
-			{ID: 1, Name: "Project A"},
+			{ID: "1", Name: "Project A"},
 		},
 	}
 	m := NewModel(mock)
@@ -131,12 +131,12 @@ func TestModel_Update_CursorBounds(t *testing.T) {
 func TestModel_Update_ExpandCollapse(t *testing.T) {
 	mock := &mockStore{
 		projects: []store.Project{
-			{ID: 1, Name: "Project A"},
+			{ID: "1", Name: "Project A"},
 		},
-		sessions: map[int64][]store.Session{
-			1: {
-				{ID: 10, Title: "Session 1"},
-				{ID: 11, Title: "Session 2"},
+		sessions: map[string][]store.Session{
+			"1": {
+				{ID: "10", Title: "Session 1"},
+				{ID: "11", Title: "Session 2"},
 			},
 		},
 	}
@@ -148,10 +148,10 @@ func TestModel_Update_ExpandCollapse(t *testing.T) {
 
 	t.Run("enter expands project", func(t *testing.T) {
 		m.cursor = 0
-		m.expanded[1] = false
+		m.expanded["1"] = false
 		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		model := newM.(Model)
-		if !model.expanded[1] {
+		if !model.expanded["1"] {
 			t.Error("expected project to be expanded")
 		}
 		if len(model.items) != 3 {
@@ -160,18 +160,18 @@ func TestModel_Update_ExpandCollapse(t *testing.T) {
 		if model.items[1].kind != itemSession {
 			t.Errorf("item[1].kind = %v, want itemSession", model.items[1].kind)
 		}
-		if model.items[1].session.ID != 10 {
-			t.Errorf("item[1].session.ID = %d, want 10", model.items[1].session.ID)
+		if model.items[1].session.ID != "10" {
+			t.Errorf("item[1].session.ID = %s, want 10", model.items[1].session.ID)
 		}
 	})
 
 	t.Run("enter collapses project", func(t *testing.T) {
 		m.cursor = 0
-		m.expanded[1] = true
+		m.expanded["1"] = true
 		m.rebuildItems()
 		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		model := newM.(Model)
-		if model.expanded[1] {
+		if model.expanded["1"] {
 			t.Error("expected project to be collapsed")
 		}
 		if len(model.items) != 1 {
@@ -218,11 +218,11 @@ func TestModel_Update_DataLoaded(t *testing.T) {
 	m.state = stateLoading
 
 	projects := []store.Project{
-		{ID: 1, Name: "Project A"},
-		{ID: 2, Name: "Project B"},
+		{ID: "1", Name: "Project A"},
+		{ID: "2", Name: "Project B"},
 	}
-	sessions := map[int64][]store.Session{
-		1: {{ID: 10, Title: "Session 1"}},
+	sessions := map[string][]store.Session{
+		"1": {{ID: "10", Title: "Session 1"}},
 	}
 
 	msg := dataLoadedMsg{projects: projects, sessions: sessions}

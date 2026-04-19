@@ -34,8 +34,8 @@ type Model struct {
 	store       store.SessionStore
 	items       []listItem
 	allProjects []store.Project
-	allSessions map[int64][]store.Session
-	expanded    map[int64]bool
+	allSessions map[string][]store.Session
+	expanded    map[string]bool
 	cursor      int
 	err         error
 	width       int
@@ -48,7 +48,7 @@ func NewModel(s store.SessionStore) Model {
 		state:    stateLoading,
 		store:    s,
 		items:    nil,
-		expanded: make(map[int64]bool),
+		expanded: make(map[string]bool),
 	}
 }
 
@@ -59,7 +59,7 @@ func (m Model) Init() tea.Cmd {
 
 type dataLoadedMsg struct {
 	projects []store.Project
-	sessions map[int64][]store.Session
+	sessions map[string][]store.Session
 	err      error
 }
 
@@ -92,7 +92,7 @@ func loadData(s store.SessionStore) tea.Cmd {
 			return dataLoadedMsg{err: err}
 		}
 
-		sessions := make(map[int64][]store.Session)
+		sessions := make(map[string][]store.Session)
 		for _, p := range projects {
 			ss, err := s.ListSessions(p.ID)
 			if err != nil {
