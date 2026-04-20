@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,9 +11,11 @@ import (
 
 // mockStore is a test double for store.SessionStore.
 type mockStore struct {
-	projects []store.Project
-	sessions map[string][]store.Session
-	err      error
+	projects       []store.Project
+	sessions       map[string][]store.Session
+	err            error
+	deletedSession string
+	deletedProject string
 }
 
 func (m *mockStore) ListProjects() ([]store.Project, error) {
@@ -29,6 +32,22 @@ func (m *mockStore) ListSessions(projectID string) ([]store.Session, error) {
 	return m.sessions[projectID], nil
 }
 
+func (m *mockStore) DeleteSession(id string) error {
+	m.deletedSession = id
+	if m.err != nil {
+		return m.err
+	}
+	return nil
+}
+
+func (m *mockStore) DeleteProject(id string) error {
+	m.deletedProject = id
+	if m.err != nil {
+		return m.err
+	}
+	return nil
+}
+
 func (m *mockStore) Close() error { return nil }
 
 func TestModel_Init(t *testing.T) {
@@ -37,147 +56,13 @@ func TestModel_Init(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Init() returned nil cmd")
 	}
-	// Execute the command to verify it returns a dataLoadedMsg
 	msg := cmd()
 	if _, ok := msg.(dataLoadedMsg); !ok {
 		t.Fatalf("Init() cmd returned %T, want dataLoadedMsg", msg)
 	}
-}
-
-func TestModel_Update_KeyNavigation(t *testing.T) {
-	mock := &mockStore{
-		projects: []store.Project{
-			{ID: "1", Name: "Project A"},
-			{ID: "2", Name: "Project B"},
-		},
+	if m.sessionPage != 0 {
+		t.Errorf("sessionPage = %d, want 0", m.sessionPage)
 	}
-	m := NewModel(mock)
-	m.state = stateReady
-	m.allProjects = mock.projects
-	m.allSessions = mock.sessions
-	m.rebuildItems()
-
-	tests := []struct {
-		name       string
-		key        tea.KeyMsg
-		wantCursor int
-	}{
-		{
-			name:       "down arrow moves cursor down",
-			key:        tea.KeyMsg{Type: tea.KeyDown},
-			wantCursor: 1,
-		},
-		{
-			name:       "j moves cursor down",
-			key:        tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}},
-			wantCursor: 1,
-		},
-		{
-			name:       "up arrow moves cursor up",
-			key:        tea.KeyMsg{Type: tea.KeyUp},
-			wantCursor: 0,
-		},
-		{
-			name:       "k moves cursor up",
-			key:        tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}},
-			wantCursor: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Reset cursor for each test
-			m.cursor = 0
-			newM, _ := m.Update(tt.key)
-			model := newM.(Model)
-			if model.cursor != tt.wantCursor {
-				t.Errorf("cursor = %d, want %d", model.cursor, tt.wantCursor)
-			}
-		})
-	}
-}
-
-func TestModel_Update_CursorBounds(t *testing.T) {
-	mock := &mockStore{
-		projects: []store.Project{
-			{ID: "1", Name: "Project A"},
-		},
-	}
-	m := NewModel(mock)
-	m.state = stateReady
-	m.allProjects = mock.projects
-	m.allSessions = mock.sessions
-	m.rebuildItems()
-
-	t.Run("cursor does not go below zero", func(t *testing.T) {
-		m.cursor = 0
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-		model := newM.(Model)
-		if model.cursor != 0 {
-			t.Errorf("cursor = %d, want 0", model.cursor)
-		}
-	})
-
-	t.Run("cursor does not exceed last item", func(t *testing.T) {
-		m.cursor = 0
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
-		model := newM.(Model)
-		if model.cursor != 0 {
-			t.Errorf("cursor = %d, want 0", model.cursor)
-		}
-	})
-}
-
-func TestModel_Update_ExpandCollapse(t *testing.T) {
-	mock := &mockStore{
-		projects: []store.Project{
-			{ID: "1", Name: "Project A"},
-		},
-		sessions: map[string][]store.Session{
-			"1": {
-				{ID: "10", Title: "Session 1"},
-				{ID: "11", Title: "Session 2"},
-			},
-		},
-	}
-	m := NewModel(mock)
-	m.state = stateReady
-	m.allProjects = mock.projects
-	m.allSessions = mock.sessions
-	m.rebuildItems()
-
-	t.Run("enter expands project", func(t *testing.T) {
-		m.cursor = 0
-		m.expanded["1"] = false
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-		model := newM.(Model)
-		if !model.expanded["1"] {
-			t.Error("expected project to be expanded")
-		}
-		if len(model.items) != 3 {
-			t.Fatalf("expected 3 items after expand, got %d", len(model.items))
-		}
-		if model.items[1].kind != itemSession {
-			t.Errorf("item[1].kind = %v, want itemSession", model.items[1].kind)
-		}
-		if model.items[1].session.ID != "10" {
-			t.Errorf("item[1].session.ID = %s, want 10", model.items[1].session.ID)
-		}
-	})
-
-	t.Run("enter collapses project", func(t *testing.T) {
-		m.cursor = 0
-		m.expanded["1"] = true
-		m.rebuildItems()
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-		model := newM.(Model)
-		if model.expanded["1"] {
-			t.Error("expected project to be collapsed")
-		}
-		if len(model.items) != 1 {
-			t.Fatalf("expected 1 item after collapse, got %d", len(model.items))
-		}
-	})
 }
 
 func TestModel_Update_Quit(t *testing.T) {
@@ -188,14 +73,8 @@ func TestModel_Update_Quit(t *testing.T) {
 		name string
 		key  tea.KeyMsg
 	}{
-		{
-			name: "q quits",
-			key:  tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}},
-		},
-		{
-			name: "ctrl+c quits",
-			key:  tea.KeyMsg{Type: tea.KeyCtrlC},
-		},
+		{"q quits", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}}},
+		{"ctrl+c quits", tea.KeyMsg{Type: tea.KeyCtrlC}},
 	}
 
 	for _, tt := range tests {
@@ -232,11 +111,32 @@ func TestModel_Update_DataLoaded(t *testing.T) {
 	if model.state != stateReady {
 		t.Errorf("state = %v, want stateReady", model.state)
 	}
-	if len(model.items) != 2 {
-		t.Fatalf("expected 2 items, got %d", len(model.items))
+	if model.selectedProjectID != "1" {
+		t.Errorf("selectedProjectID = %q, want '1'", model.selectedProjectID)
 	}
-	if model.items[0].project.Name != "Project A" {
-		t.Errorf("items[0].project.Name = %q, want 'Project A'", model.items[0].project.Name)
+	if model.projectCursor != 0 {
+		t.Errorf("projectCursor = %d, want 0", model.projectCursor)
+	}
+}
+
+func TestModel_Update_DataLoaded_ResetsPage(t *testing.T) {
+	mock := &mockStore{}
+	m := NewModel(mock)
+	m.state = stateLoading
+	m.sessionPage = 5
+
+	projects := []store.Project{
+		{ID: "1", Name: "Project A"},
+	}
+	sessions := map[string][]store.Session{
+		"1": {{ID: "10", Title: "Session 1"}},
+	}
+
+	msg := dataLoadedMsg{projects: projects, sessions: sessions}
+	newM, _ := m.Update(msg)
+	model := newM.(Model)
+	if model.sessionPage != 0 {
+		t.Errorf("sessionPage = %d, want 0", model.sessionPage)
 	}
 }
 
@@ -255,4 +155,1106 @@ func TestModel_Update_DataLoadedError(t *testing.T) {
 	if model.err == nil {
 		t.Fatal("expected error, got nil")
 	}
+}
+
+func TestModel_NavigateProjects(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+			{ID: "3", Name: "Project C"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}},
+			"2": {{ID: "20", Title: "S2"}},
+			"3": {{ID: "30", Title: "S3"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+
+	tests := []struct {
+		name              string
+		key               tea.KeyMsg
+		wantProjectCursor int
+		wantProjectID     string
+	}{
+		{"j moves down", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}, 1, "2"},
+		{"down arrow moves down", tea.KeyMsg{Type: tea.KeyDown}, 2, "3"},
+		{"k moves up", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}}, 1, "2"},
+		{"up arrow moves up", tea.KeyMsg{Type: tea.KeyUp}, 0, "1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			newM, _ := m.Update(tt.key)
+			model := newM.(Model)
+			if model.projectCursor != tt.wantProjectCursor {
+				t.Errorf("projectCursor = %d, want %d", model.projectCursor, tt.wantProjectCursor)
+			}
+			if model.selectedProjectID != tt.wantProjectID {
+				t.Errorf("selectedProjectID = %q, want %q", model.selectedProjectID, tt.wantProjectID)
+			}
+			m = model // carry state for sequential tests
+		})
+	}
+}
+
+func TestModel_NavigateProjects_Bounds(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.selectedProjectID = "1"
+
+	t.Run("cursor does not go below zero", func(t *testing.T) {
+		m.projectCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+		model := newM.(Model)
+		if model.projectCursor != 0 {
+			t.Errorf("projectCursor = %d, want 0", model.projectCursor)
+		}
+	})
+
+	t.Run("cursor does not exceed last project", func(t *testing.T) {
+		m.projectCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.projectCursor != 0 {
+			t.Errorf("projectCursor = %d, want 0", model.projectCursor)
+		}
+	})
+}
+
+func TestModel_FocusSwitch(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusProjects
+
+	t.Run("l switches to sessions", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+		model := newM.(Model)
+		if model.focus != focusSessions {
+			t.Errorf("focus = %v, want focusSessions", model.focus)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("h switches back to projects", func(t *testing.T) {
+		m.focus = focusSessions
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+		model := newM.(Model)
+		if model.focus != focusProjects {
+			t.Errorf("focus = %v, want focusProjects", model.focus)
+		}
+	})
+
+	t.Run("Tab switches to sessions", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		model := newM.(Model)
+		if model.focus != focusSessions {
+			t.Errorf("focus = %v, want focusSessions", model.focus)
+		}
+	})
+
+	t.Run("Shift+Tab switches to projects", func(t *testing.T) {
+		m.focus = focusSessions
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+		model := newM.(Model)
+		if model.focus != focusProjects {
+			t.Errorf("focus = %v, want focusProjects", model.focus)
+		}
+	})
+}
+
+func TestModel_NavigateSessions(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}, {ID: "12", Title: "S3"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+
+	tests := []struct {
+		name              string
+		key               tea.KeyMsg
+		wantSessionCursor int
+	}{
+		{"j moves down", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}, 1},
+		{"down arrow moves down", tea.KeyMsg{Type: tea.KeyDown}, 2},
+		{"k moves up", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}}, 1},
+		{"up arrow moves up", tea.KeyMsg{Type: tea.KeyUp}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			newM, _ := m.Update(tt.key)
+			model := newM.(Model)
+			if model.sessionCursor != tt.wantSessionCursor {
+				t.Errorf("sessionCursor = %d, want %d", model.sessionCursor, tt.wantSessionCursor)
+			}
+			m = model
+		})
+	}
+}
+
+func TestModel_NavigateSessions_Bounds(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+
+	t.Run("cursor does not go below zero", func(t *testing.T) {
+		m.sessionCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+		model := newM.(Model)
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("cursor does not exceed last session", func(t *testing.T) {
+		m.sessionCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+}
+
+func TestModel_NavigateSessions_Empty(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 0
+
+	t.Run("j does not move in empty panel", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+}
+
+func TestModel_ToggleSelection_Paginated(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(12),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionPage = 1
+	m.sessionCursor = 0
+
+	t.Run("space selects session on current page", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		model := newM.(Model)
+		if !model.selectedSessions["s10"] {
+			t.Error("expected session 's10' to be selected")
+		}
+	})
+}
+
+func TestModel_ToggleSelection(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 1
+
+	t.Run("space selects session", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		model := newM.(Model)
+		if !model.selectedSessions["11"] {
+			t.Error("expected session '11' to be selected")
+		}
+	})
+
+	t.Run("space deselects session", func(t *testing.T) {
+		m.selectedSessions["11"] = true
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		model := newM.(Model)
+		if model.selectedSessions["11"] {
+			t.Error("expected session '11' to be deselected")
+		}
+	})
+
+	t.Run("space in projects does nothing", func(t *testing.T) {
+		m.focus = focusProjects
+		m.selectedSessions = make(map[string]bool)
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		model := newM.(Model)
+		if len(model.selectedSessions) != 0 {
+			t.Error("expected no selections in projects focus")
+		}
+	})
+}
+
+func TestModel_DeleteSingle(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 0
+
+	t.Run("d deletes session at cursor", func(t *testing.T) {
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected no confirmation for single delete")
+		}
+		if cmd == nil {
+			t.Fatal("expected command for delete")
+		}
+	})
+
+	t.Run("d in projects does nothing", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+		model := newM.(Model)
+		if cmd != nil {
+			t.Error("expected nil command in projects focus")
+		}
+		_ = model
+	})
+}
+
+func TestModel_DeleteSingle_Paginated(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(12),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionPage = 1
+	m.sessionCursor = 0
+
+	t.Run("d deletes first session on current page", func(t *testing.T) {
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected no confirmation for single delete")
+		}
+		if cmd == nil {
+			t.Fatal("expected command for delete")
+		}
+		msg := cmd()
+		_ = msg
+		if mock.deletedSession != "s10" {
+			t.Errorf("deleted session = %q, want 's10'", mock.deletedSession)
+		}
+	})
+}
+
+func TestModel_BulkDelete(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.selectedSessions = map[string]bool{"10": true, "11": true}
+
+	t.Run("D initiates confirmation", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+		model := newM.(Model)
+		if !model.confirmingDelete {
+			t.Error("expected confirmingDelete to be true")
+		}
+		if len(model.deleteTarget) != 2 {
+			t.Errorf("expected 2 delete targets, got %d", len(model.deleteTarget))
+		}
+	})
+
+	t.Run("D with no selection does nothing", func(t *testing.T) {
+		m.selectedSessions = make(map[string]bool)
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected no confirmation when nothing selected")
+		}
+		_ = model
+	})
+}
+
+func TestModel_ConfirmDelete(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.confirmingDelete = true
+	m.deleteTarget = []string{"10", "11"}
+
+	t.Run("Y confirms delete", func(t *testing.T) {
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected confirmingDelete to be false after confirmation")
+		}
+		if cmd == nil {
+			t.Fatal("expected command for confirmed delete")
+		}
+	})
+
+	t.Run("N cancels delete", func(t *testing.T) {
+		m.confirmingDelete = true
+		m.deleteTarget = []string{"10"}
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected confirmingDelete to be false after cancel")
+		}
+		if len(model.deleteTarget) != 0 {
+			t.Error("expected deleteTarget to be cleared")
+		}
+	})
+}
+
+func TestModel_InitiateProjectDelete(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.selectedProjectID = "1"
+	m.focus = focusProjects
+
+	t.Run("Shift+D initiates project delete", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+		model := newM.(Model)
+		if !model.confirmingDelete {
+			t.Error("expected confirmingDelete to be true")
+		}
+		if len(model.deleteTarget) != 1 || model.deleteTarget[0] != "1" {
+			t.Errorf("expected delete target ['1'], got %v", model.deleteTarget)
+		}
+	})
+
+	t.Run("Shift+D ignored when no projects", func(t *testing.T) {
+		m2 := NewModel(&mockStore{})
+		m2.state = stateReady
+		m2.allProjects = []store.Project{}
+		m2.focus = focusProjects
+		newM, _ := m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected no confirmation when no projects")
+		}
+	})
+}
+
+func TestModel_ConfirmDelete_Project(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.selectedProjectID = "1"
+	m.focus = focusProjects
+	m.confirmingDelete = true
+	m.deleteTarget = []string{"1"}
+
+	t.Run("Y confirms project delete", func(t *testing.T) {
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected confirmingDelete to be false after confirmation")
+		}
+		if cmd == nil {
+			t.Fatal("expected command for confirmed project delete")
+		}
+		result := cmd()
+		if _, ok := result.(dataLoadedMsg); !ok {
+			t.Fatalf("expected dataLoadedMsg, got %T", result)
+		}
+		if mock.deletedProject != "1" {
+			t.Errorf("deleted project = %q, want '1'", mock.deletedProject)
+		}
+	})
+}
+
+func TestModel_ConfirmDelete_SessionsStillWorks(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.confirmingDelete = true
+	m.deleteTarget = []string{"10", "11"}
+	m.selectedSessions = map[string]bool{"10": true, "11": true}
+
+	t.Run("Y still deletes sessions when confirming bulk delete", func(t *testing.T) {
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+		model := newM.(Model)
+		if model.confirmingDelete {
+			t.Error("expected confirmingDelete to be false after confirmation")
+		}
+		if cmd == nil {
+			t.Fatal("expected command for confirmed delete")
+		}
+		result := cmd()
+		if _, ok := result.(dataLoadedMsg); !ok {
+			t.Fatalf("expected dataLoadedMsg, got %T", result)
+		}
+		if mock.deletedProject != "" {
+			t.Errorf("expected no project delete, got %q", mock.deletedProject)
+		}
+	})
+}
+
+func TestModel_ShiftD_SessionsStillBulkDelete(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.selectedSessions = map[string]bool{"10": true}
+
+	t.Run("Shift+D on sessions still triggers bulk delete", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+		model := newM.(Model)
+		if !model.confirmingDelete {
+			t.Error("expected confirmingDelete to be true for bulk delete")
+		}
+		if len(model.deleteTarget) != 1 || model.deleteTarget[0] != "10" {
+			t.Errorf("expected delete target ['10'], got %v", model.deleteTarget)
+		}
+	})
+}
+
+func TestModel_WindowSize(t *testing.T) {
+	m := NewModel(&mockStore{})
+	m.state = stateReady
+
+	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	model := newM.(Model)
+	if model.width != 100 {
+		t.Errorf("width = %d, want 100", model.width)
+	}
+	if model.height != 30 {
+		t.Errorf("height = %d, want 30", model.height)
+	}
+}
+
+func TestModel_AutoRemoveEmptyProject(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {},
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.justDeleted = true
+
+	t.Run("auto-deletes project when justDeleted is true and 0 sessions", func(t *testing.T) {
+		msg := dataLoadedMsg{projects: mock.projects, sessions: mock.sessions}
+		newM, cmd := m.Update(msg)
+		model := newM.(Model)
+		if cmd == nil {
+			t.Fatal("expected auto-delete command, got nil")
+		}
+		if model.justDeleted {
+			t.Error("expected justDeleted to be cleared")
+		}
+		// Execute the command
+		result := cmd()
+		if _, ok := result.(dataLoadedMsg); !ok {
+			t.Fatalf("expected dataLoadedMsg from auto-delete, got %T", result)
+		}
+		if mock.deletedProject != "1" {
+			t.Errorf("deleted project = %q, want '1'", mock.deletedProject)
+		}
+	})
+
+	t.Run("does not auto-delete when justDeleted is false", func(t *testing.T) {
+		m.justDeleted = false
+		msg := dataLoadedMsg{projects: mock.projects, sessions: mock.sessions}
+		newM, cmd := m.Update(msg)
+		model := newM.(Model)
+		if cmd != nil {
+			t.Error("expected nil command when justDeleted is false")
+		}
+		_ = model
+	})
+
+	t.Run("does not auto-delete when sessions still exist", func(t *testing.T) {
+		mockWithSessions := &mockStore{
+			projects: []store.Project{
+				{ID: "1", Name: "Project A"},
+			},
+			sessions: map[string][]store.Session{
+				"1": {{ID: "10", Title: "S1"}},
+			},
+		}
+		m2 := NewModel(mockWithSessions)
+		m2.state = stateReady
+		m2.allProjects = mockWithSessions.projects
+		m2.allSessions = mockWithSessions.sessions
+		m2.selectedProjectID = "1"
+		m2.justDeleted = true
+
+		msg := dataLoadedMsg{projects: mockWithSessions.projects, sessions: mockWithSessions.sessions}
+		newM, cmd := m2.Update(msg)
+		model := newM.(Model)
+		if cmd != nil {
+			t.Error("expected nil command when sessions still exist")
+		}
+		_ = model
+	})
+}
+
+func TestModel_HelperMethods(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}},
+		},
+	}
+	m := NewModel(mock)
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.projectCursor = 0
+
+	t.Run("currentProject returns correct project", func(t *testing.T) {
+		p := m.currentProject()
+		if p == nil {
+			t.Fatal("expected project, got nil")
+		}
+		if p.Name != "Project A" {
+			t.Errorf("name = %q, want 'Project A'", p.Name)
+		}
+	})
+
+	t.Run("currentSessions returns correct sessions", func(t *testing.T) {
+		sessions := m.currentSessions()
+		if len(sessions) != 1 {
+			t.Fatalf("expected 1 session, got %d", len(sessions))
+		}
+		if sessions[0].ID != "10" {
+			t.Errorf("id = %q, want '10'", sessions[0].ID)
+		}
+	})
+
+	t.Run("toggleSelection toggles session", func(t *testing.T) {
+		m.sessionCursor = 0
+		m.selectedSessions = make(map[string]bool)
+		m.toggleSelection()
+		if !m.selectedSessions["10"] {
+			t.Error("expected session '10' to be selected")
+		}
+		m.toggleSelection()
+		if m.selectedSessions["10"] {
+			t.Error("expected session '10' to be deselected")
+		}
+	})
+
+	t.Run("clearSelection clears all", func(t *testing.T) {
+		m.selectedSessions = map[string]bool{"10": true}
+		m.clearSelection()
+		if len(m.selectedSessions) != 0 {
+			t.Error("expected empty selection")
+		}
+	})
+}
+
+func TestModel_CurrentPageSessions(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(15),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+
+	t.Run("page 0 returns first 10 sessions", func(t *testing.T) {
+		m.sessionPage = 0
+		sessions := m.currentPageSessions()
+		if len(sessions) != 10 {
+			t.Errorf("expected 10 sessions, got %d", len(sessions))
+		}
+		if sessions[0].ID != "s0" {
+			t.Errorf("first session id = %q, want 's0'", sessions[0].ID)
+		}
+	})
+
+	t.Run("page 1 returns remaining 5 sessions", func(t *testing.T) {
+		m.sessionPage = 1
+		sessions := m.currentPageSessions()
+		if len(sessions) != 5 {
+			t.Errorf("expected 5 sessions, got %d", len(sessions))
+		}
+		if sessions[0].ID != "s10" {
+			t.Errorf("first session id = %q, want 's10'", sessions[0].ID)
+		}
+	})
+
+	t.Run("page beyond last returns empty", func(t *testing.T) {
+		m.sessionPage = 5
+		sessions := m.currentPageSessions()
+		if len(sessions) != 0 {
+			t.Errorf("expected 0 sessions, got %d", len(sessions))
+		}
+	})
+
+	t.Run("empty project returns empty", func(t *testing.T) {
+		m.allSessions = map[string][]store.Session{"1": {}}
+		m.sessionPage = 0
+		sessions := m.currentPageSessions()
+		if len(sessions) != 0 {
+			t.Errorf("expected 0 sessions, got %d", len(sessions))
+		}
+	})
+
+	t.Run("exactly 10 sessions on page 0 returns 10", func(t *testing.T) {
+		m.allSessions = map[string][]store.Session{"1": makeSessions(10)}
+		m.sessionPage = 0
+		sessions := m.currentPageSessions()
+		if len(sessions) != 10 {
+			t.Errorf("expected 10 sessions, got %d", len(sessions))
+		}
+	})
+}
+
+func TestModel_TotalPages(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(25),
+		},
+	}
+	m := NewModel(mock)
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+
+	if got, want := m.totalPages(), 3; got != want {
+		t.Errorf("totalPages() = %d, want %d", got, want)
+	}
+
+	// Empty project
+	m.allSessions = map[string][]store.Session{"1": {}}
+	if got, want := m.totalPages(), 0; got != want {
+		t.Errorf("totalPages() for empty = %d, want %d", got, want)
+	}
+
+	// Exactly 10 sessions = 1 page
+	m.allSessions = map[string][]store.Session{"1": makeSessions(10)}
+	if got, want := m.totalPages(), 1; got != want {
+		t.Errorf("totalPages() for 10 = %d, want %d", got, want)
+	}
+
+	// Exactly 11 sessions = 2 pages
+	m.allSessions = map[string][]store.Session{"1": makeSessions(11)}
+	if got, want := m.totalPages(), 2; got != want {
+		t.Errorf("totalPages() for 11 = %d, want %d", got, want)
+	}
+}
+
+func makeSessions(n int) []store.Session {
+	sessions := make([]store.Session, n)
+	for i := 0; i < n; i++ {
+		sessions[i] = store.Session{
+			ID:    fmt.Sprintf("s%d", i),
+			Title: fmt.Sprintf("Session %d", i),
+		}
+	}
+	return sessions
+}
+
+func TestModel_NextPage(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(25),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionPage = 0
+	m.sessionCursor = 3
+
+	t.Run("n advances page and resets cursor", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+		model := newM.(Model)
+		if model.sessionPage != 1 {
+			t.Errorf("sessionPage = %d, want 1", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("n at last page does nothing", func(t *testing.T) {
+		m.sessionPage = 2
+		m.sessionCursor = 1
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+		model := newM.(Model)
+		if model.sessionPage != 2 {
+			t.Errorf("sessionPage = %d, want 2", model.sessionPage)
+		}
+		if model.sessionCursor != 1 {
+			t.Errorf("sessionCursor = %d, want 1", model.sessionCursor)
+		}
+	})
+
+	t.Run("n in projects focus does nothing", func(t *testing.T) {
+		m.focus = focusProjects
+		m.sessionPage = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+	})
+
+	t.Run("n with single page does nothing", func(t *testing.T) {
+		m.allSessions = map[string][]store.Session{"1": makeSessions(5)}
+		m.focus = focusSessions
+		m.sessionPage = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+	})
+}
+
+func TestModel_PrevPage(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(25),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionPage = 1
+	m.sessionCursor = 3
+
+	t.Run("p goes back page and resets cursor", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("p at first page does nothing", func(t *testing.T) {
+		m.sessionPage = 0
+		m.sessionCursor = 1
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 1 {
+			t.Errorf("sessionCursor = %d, want 1", model.sessionCursor)
+		}
+	})
+
+	t.Run("p in projects focus does nothing", func(t *testing.T) {
+		m.focus = focusProjects
+		m.sessionPage = 1
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+		model := newM.(Model)
+		if model.sessionPage != 1 {
+			t.Errorf("sessionPage = %d, want 1", model.sessionPage)
+		}
+	})
+}
+
+func TestModel_NavigateSessions_PaginatedBounds(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(12),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionPage = 1
+	m.sessionCursor = 0
+
+	t.Run("j moves within page bounds on last page", func(t *testing.T) {
+		// Page 1 has 2 sessions (indices 0, 1)
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.sessionCursor != 1 {
+			t.Errorf("sessionCursor = %d, want 1", model.sessionCursor)
+		}
+		// Try to go past last item on page
+		newM, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model = newM.(Model)
+		if model.sessionCursor != 1 {
+			t.Errorf("sessionCursor = %d, want 1", model.sessionCursor)
+		}
+	})
+
+	t.Run("k stays at 0 on page", func(t *testing.T) {
+		m.sessionCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+		model := newM.(Model)
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+}
+
+func TestModel_PageResetOnProjectSwitch(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(25),
+			"2": makeSessions(5),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusProjects
+	m.projectCursor = 0
+	m.sessionPage = 2
+	m.sessionCursor = 3
+
+	t.Run("j resets page on project switch", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("Enter resets page on project select", func(t *testing.T) {
+		m.sessionPage = 2
+		m.sessionCursor = 3
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+}
+
+func TestModel_PageResetOnFocusSwitch(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": makeSessions(25),
+		},
+	}
+	m := NewModel(mock)
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusProjects
+	m.sessionPage = 2
+	m.sessionCursor = 3
+
+	t.Run("l resets page when switching to sessions", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+
+	t.Run("Tab resets page when switching to sessions", func(t *testing.T) {
+		m.sessionPage = 2
+		m.sessionCursor = 3
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		model := newM.(Model)
+		if model.sessionPage != 0 {
+			t.Errorf("sessionPage = %d, want 0", model.sessionPage)
+		}
+		if model.sessionCursor != 0 {
+			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
 }

@@ -27,27 +27,28 @@ func TestTeatest_Flow(t *testing.T) {
 	}
 
 	m := NewModel(mock)
-	// Simulate data already loaded for teatest
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
-	m.rebuildItems()
+	m.selectedProjectID = "1"
 
 	tm := teatest.NewTestModel(t, m)
+
+	// Wait for any async initialization
+	time.Sleep(50 * time.Millisecond)
 
 	// Navigate down to second project
 	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
 
-	// Expand project
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	// Switch focus to sessions
+	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
 
-	// Navigate down into session
-	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
+	// Select session
+	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
 
 	// Quit
 	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
 
-	// Wait for completion with timeout
 	if err := tm.Quit(); err != nil {
 		t.Fatalf("teatest quit error: %v", err)
 	}
@@ -62,15 +63,16 @@ func TestTeatest_Flow(t *testing.T) {
 		t.Errorf("final state = %v, want stateReady", model.state)
 	}
 
-	// After navigation: cursor should be at session item (index 2)
-	// items: Project A (0), Project B (1), Session 3 (2)
-	if model.cursor != 2 {
-		t.Errorf("final cursor = %d, want 2", model.cursor)
+	if model.projectCursor != 1 {
+		t.Errorf("final projectCursor = %d, want 1", model.projectCursor)
 	}
 
-	// Project B should be expanded
-	if !model.expanded["2"] {
-		t.Error("expected Project B to be expanded")
+	if model.focus != focusSessions {
+		t.Errorf("final focus = %v, want focusSessions", model.focus)
+	}
+
+	if !model.selectedSessions["20"] {
+		t.Errorf("expected session '20' to be selected, got %v", model.selectedSessions)
 	}
 }
 
@@ -82,11 +84,10 @@ func TestTeatest_LoadAndQuit(t *testing.T) {
 	}
 
 	m := NewModel(mock)
-	// Pre-load data
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
-	m.rebuildItems()
+	m.selectedProjectID = "1"
 
 	tm := teatest.NewTestModel(t, m)
 

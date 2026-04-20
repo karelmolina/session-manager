@@ -45,7 +45,7 @@ func New(dbPath string) (*SQLiteStore, error) {
 
 func (s *SQLiteStore) ListProjects() ([]Project, error) {
 	rows, err := s.db.Query(`
-		SELECT 
+		SELECT
 			p.id,
 			p.name,
 			p.worktree,
@@ -63,8 +63,16 @@ func (s *SQLiteStore) ListProjects() ([]Project, error) {
 	var projects []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Worktree, &p.SessionCount); err != nil {
+		var name sql.NullString
+		var worktree sql.NullString
+		if err := rows.Scan(&p.ID, &name, &worktree, &p.SessionCount); err != nil {
 			return nil, fmt.Errorf("scanning project: %w", err)
+		}
+		if name.Valid {
+			p.Name = name.String
+		}
+		if worktree.Valid {
+			p.Worktree = worktree.String
 		}
 		projects = append(projects, p)
 	}
@@ -74,9 +82,9 @@ func (s *SQLiteStore) ListProjects() ([]Project, error) {
 
 func (s *SQLiteStore) ListSessions(projectID string) ([]Session, error) {
 	rows, err := s.db.Query(`
-		SELECT 
+		SELECT
 			s.id,
-			s.title,
+			COALESCE(s.title, '') as title,
 			s.time_created,
 			s.time_updated,
 			COUNT(m.id) as message_count
@@ -104,6 +112,30 @@ func (s *SQLiteStore) ListSessions(projectID string) ([]Session, error) {
 	}
 
 	return sessions, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteSession(id string) error {
+	_, err := s.db.Exec("DELETE FROM session WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("deleting session: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeleteProject(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec("DELETE FROM session WHERE project_id = ?", id); err != nil {
+		return fmt.Errorf("deleting sessions: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM project WHERE id = ?", id); err != nil {
+		return fmt.Errorf("deleting project: %w", err)
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) Close() error {

@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"github.com/charmbracelet/bubbletea"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/karelmolina/session-manager/internal/store"
 )
 
@@ -13,42 +13,44 @@ const (
 	stateError
 )
 
-type itemKind int
+const sessionsPerPage = 10
+
+type focus int
 
 const (
-	itemProject itemKind = iota
-	itemSession
+	focusProjects focus = iota
+	focusSessions
 )
-
-type listItem struct {
-	kind     itemKind
-	project  *store.Project
-	session  *store.Session
-	expanded bool
-	depth    int
-}
 
 // Model is the Bubbletea model for the session manager TUI.
 type Model struct {
-	state       state
-	store       store.SessionStore
-	items       []listItem
-	allProjects []store.Project
-	allSessions map[string][]store.Session
-	expanded    map[string]bool
-	cursor      int
-	err         error
-	width       int
-	height      int
+	state             state
+	store             store.SessionStore
+	allProjects       []store.Project
+	allSessions       map[string][]store.Session
+	projectCursor     int
+	sessionCursor     int
+	focus             focus
+	selectedProjectID string
+	selectedSessions  map[string]bool
+	width             int
+	height            int
+	err               error
+	confirmingDelete  bool
+	deleteTarget      []string
+	sessionPage       int
+	justDeleted       bool
 }
 
 // NewModel creates a new TUI model with the given store.
 func NewModel(s store.SessionStore) Model {
 	return Model{
-		state:    stateLoading,
-		store:    s,
-		items:    nil,
-		expanded: make(map[string]bool),
+		state:            stateLoading,
+		store:            s,
+		focus:            focusProjects,
+		projectCursor:    0,
+		selectedSessions: make(map[string]bool),
+		sessionPage:      0,
 	}
 }
 
@@ -61,28 +63,6 @@ type dataLoadedMsg struct {
 	projects []store.Project
 	sessions map[string][]store.Session
 	err      error
-}
-
-func (m *Model) rebuildItems() {
-	m.items = nil
-	for i := range m.allProjects {
-		p := &m.allProjects[i]
-		m.items = append(m.items, listItem{
-			kind:    itemProject,
-			project: p,
-			depth:   0,
-		})
-		if m.expanded[p.ID] {
-			for j := range m.allSessions[p.ID] {
-				s := &m.allSessions[p.ID][j]
-				m.items = append(m.items, listItem{
-					kind:    itemSession,
-					session: s,
-					depth:   1,
-				})
-			}
-		}
-	}
 }
 
 func loadData(s store.SessionStore) tea.Cmd {
@@ -105,5 +85,74 @@ func loadData(s store.SessionStore) tea.Cmd {
 			projects: projects,
 			sessions: sessions,
 		}
+	}
+}
+
+// currentPageSessions returns the sessions for the current page.
+func (m Model) currentPageSessions() []store.Session {
+	all := m.currentSessions()
+	if len(all) == 0 {
+		return nil
+	}
+	start := m.sessionPage * sessionsPerPage
+	if start >= len(all) {
+		return nil
+	}
+	end := start + sessionsPerPage
+	if end > len(all) {
+		end = len(all)
+	}
+	return all[start:end]
+}
+
+// totalPages returns the total number of pages for the current project.
+func (m Model) totalPages() int {
+	all := m.currentSessions()
+	if len(all) == 0 {
+		return 0
+	}
+	return (len(all) + sessionsPerPage - 1) / sessionsPerPage
+}
+
+// currentProject returns the project at the current project cursor.
+func (m Model) currentProject() *store.Project {
+	if m.projectCursor < 0 || m.projectCursor >= len(m.allProjects) {
+		return nil
+	}
+	p := m.allProjects[m.projectCursor]
+	return &p
+}
+
+// currentSessions returns the sessions for the currently selected project.
+func (m Model) currentSessions() []store.Session {
+	return m.allSessions[m.selectedProjectID]
+}
+
+// toggleSelection toggles the selection state of the session at the current session cursor.
+func (m *Model) toggleSelection() {
+	sessions := m.currentPageSessions()
+	if m.sessionCursor < 0 || m.sessionCursor >= len(sessions) {
+		return
+	}
+	id := sessions[m.sessionCursor].ID
+	if m.selectedSessions[id] {
+		delete(m.selectedSessions, id)
+	} else {
+		m.selectedSessions[id] = true
+	}
+}
+
+// clearSelection clears all selected sessions.
+func (m *Model) clearSelection() {
+	m.selectedSessions = make(map[string]bool)
+}
+
+// deleteProject deletes the currently selected project and reloads data.
+func (m Model) deleteProject() tea.Cmd {
+	return func() tea.Msg {
+		if err := m.store.DeleteProject(m.selectedProjectID); err != nil {
+			return dataLoadedMsg{err: err}
+		}
+		return reloadAfterDelete(m.store)
 	}
 }

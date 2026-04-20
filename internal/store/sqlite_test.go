@@ -18,6 +18,10 @@ func setupTestDB(t *testing.T) *sql.DB {
 		t.Fatalf("opening test db: %v", err)
 	}
 
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		t.Fatalf("enabling foreign keys: %v", err)
+	}
+
 	schema := `
 		CREATE TABLE project (
 			id TEXT PRIMARY KEY,
@@ -34,7 +38,7 @@ func setupTestDB(t *testing.T) *sql.DB {
 		);
 		CREATE TABLE message (
 			id INTEGER PRIMARY KEY,
-			session_id TEXT NOT NULL REFERENCES session(id),
+			session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
 			role TEXT NOT NULL,
 			content TEXT NOT NULL,
 			time_created INTEGER NOT NULL
@@ -110,15 +114,15 @@ func TestNew_InvalidSchema(t *testing.T) {
 
 func TestSQLiteStore_ListProjects(t *testing.T) {
 	tests := []struct {
-		name     string
-		setup    func(*sql.DB)
-		want     []Project
-		wantErr  bool
+		name    string
+		setup   func(*sql.DB)
+		want    []Project
+		wantErr bool
 	}{
 		{
-			name: "empty database",
+			name:  "empty database",
 			setup: func(db *sql.DB) {},
-			want: []Project{},
+			want:  []Project{},
 		},
 		{
 			name: "single project with no sessions",
@@ -261,6 +265,155 @@ func TestSQLiteStore_ListSessions(t *testing.T) {
 				if got[i].MessageCount != tt.want[i].MessageCount {
 					t.Errorf("session[%d].MessageCount = %d, want %d", i, got[i].MessageCount, tt.want[i].MessageCount)
 				}
+			}
+		})
+	}
+}
+
+func TestSQLiteStore_DeleteSession(t *testing.T) {
+	tests := []struct {
+		name           string
+		setup          func(*sql.DB)
+		deleteID       string
+		wantErr        bool
+		wantTotalCount int
+	}{
+		{
+			name: "delete existing session",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('10', '1', 'S1', 100, 1000)`)
+			},
+			deleteID:       "10",
+			wantErr:        false,
+			wantTotalCount: 0,
+		},
+		{
+			name: "delete non-existing session returns no error",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('10', '1', 'S1', 100, 1000)`)
+			},
+			deleteID:       "99",
+			wantErr:        false,
+			wantTotalCount: 1,
+		},
+		{
+			name: "delete session removes associated messages via cascade",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('10', '1', 'S1', 100, 1000)`)
+				db.Exec(`INSERT INTO message (id, session_id, role, content, time_created) VALUES (1, '10', 'user', 'hello', 100)`)
+			},
+			deleteID:       "10",
+			wantErr:        false,
+			wantTotalCount: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupTestDB(t)
+			defer db.Close()
+			tt.setup(db)
+
+			store := &SQLiteStore{db: db}
+			err := store.DeleteSession(tt.deleteID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("DeleteSession(%s) error = %v, wantErr %v", tt.deleteID, err, tt.wantErr)
+			}
+
+			var count int
+			if err := db.QueryRow("SELECT COUNT(*) FROM session").Scan(&count); err != nil {
+				t.Fatalf("counting sessions: %v", err)
+			}
+			if count != tt.wantTotalCount {
+				t.Errorf("session total count = %d, want %d", count, tt.wantTotalCount)
+			}
+
+			var msgCount int
+			if err := db.QueryRow("SELECT COUNT(*) FROM message WHERE session_id = ?", tt.deleteID).Scan(&msgCount); err != nil {
+				t.Fatalf("counting messages: %v", err)
+			}
+			if msgCount != 0 {
+				t.Errorf("message count for deleted session = %d, want 0", msgCount)
+			}
+		})
+	}
+}
+
+func TestSQLiteStore_DeleteProject(t *testing.T) {
+	tests := []struct {
+		name             string
+		setup            func(*sql.DB)
+		deleteID         string
+		wantErr          bool
+		wantProjectCount int
+		wantSessionCount int
+	}{
+		{
+			name: "delete project removes project and its sessions",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('10', '1', 'S1', 100, 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('11', '1', 'S2', 200, 2000)`)
+			},
+			deleteID:         "1",
+			wantErr:          false,
+			wantProjectCount: 0,
+			wantSessionCount: 0,
+		},
+		{
+			name: "delete non-existing project returns no error",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj', '/proj', 1000)`)
+			},
+			deleteID:         "99",
+			wantErr:          false,
+			wantProjectCount: 1,
+			wantSessionCount: 0,
+		},
+		{
+			name: "delete project does not affect other projects",
+			setup: func(db *sql.DB) {
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('1', 'Proj1', '/p1', 1000)`)
+				db.Exec(`INSERT INTO project (id, name, worktree, time_updated) VALUES ('2', 'Proj2', '/p2', 2000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('10', '1', 'S1', 100, 1000)`)
+				db.Exec(`INSERT INTO session (id, project_id, title, time_created, time_updated) VALUES ('20', '2', 'S2', 200, 2000)`)
+			},
+			deleteID:         "1",
+			wantErr:          false,
+			wantProjectCount: 1,
+			wantSessionCount: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupTestDB(t)
+			defer db.Close()
+			tt.setup(db)
+
+			store := &SQLiteStore{db: db}
+			err := store.DeleteProject(tt.deleteID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("DeleteProject(%s) error = %v, wantErr %v", tt.deleteID, err, tt.wantErr)
+			}
+
+			var projectCount int
+			if err := db.QueryRow("SELECT COUNT(*) FROM project").Scan(&projectCount); err != nil {
+				t.Fatalf("counting projects: %v", err)
+			}
+			if projectCount != tt.wantProjectCount {
+				t.Errorf("project total count = %d, want %d", projectCount, tt.wantProjectCount)
+			}
+
+			var sessionCount int
+			if err := db.QueryRow("SELECT COUNT(*) FROM session").Scan(&sessionCount); err != nil {
+				t.Fatalf("counting sessions: %v", err)
+			}
+			if sessionCount != tt.wantSessionCount {
+				t.Errorf("session total count = %d, want %d", sessionCount, tt.wantSessionCount)
 			}
 		})
 	}

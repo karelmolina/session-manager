@@ -6,6 +6,8 @@ import "time"
 type SessionStore interface {
 	ListProjects() ([]Project, error)
 	ListSessions(projectID string) ([]Session, error)
+	DeleteSession(id string) error
+	DeleteProject(id string) error
 	Close() error
 }
 
