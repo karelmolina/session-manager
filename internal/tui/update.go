@@ -9,6 +9,43 @@ import (
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if m.state == stateMenu {
+			switch msg.Type {
+			case tea.KeyCtrlC:
+				return m, tea.Quit
+			case tea.KeyUp:
+				if m.menuCursor > 0 {
+					m.menuCursor--
+				}
+				return m, nil
+			case tea.KeyDown:
+				if m.menuCursor < 1 {
+					m.menuCursor++
+				}
+				return m, nil
+			case tea.KeyEnter:
+				return m.selectBackend()
+			case tea.KeyRunes:
+				if len(msg.Runes) == 1 {
+					switch msg.Runes[0] {
+					case 'q':
+						return m, tea.Quit
+					case 'j':
+						if m.menuCursor < 1 {
+							m.menuCursor++
+						}
+						return m, nil
+					case 'k':
+						if m.menuCursor > 0 {
+							m.menuCursor--
+						}
+						return m, nil
+					}
+				}
+			}
+			return m, nil
+		}
+
 		if m.confirmingDelete {
 			switch msg.Type {
 			case tea.KeyRunes:
@@ -280,6 +317,21 @@ func (m Model) confirmDelete() (tea.Model, tea.Cmd) {
 		}
 		return reloadAfterDelete(m.store)
 	}
+}
+
+func (m Model) selectBackend() (tea.Model, tea.Cmd) {
+	backends := []string{"opencode", "claude"}
+	backend := backends[m.menuCursor]
+	s, err := m.storeFactory(backend)
+	if err != nil {
+		m.state = stateError
+		m.err = err
+		return m, nil
+	}
+	m.store = s
+	m.backend = backend
+	m.state = stateLoading
+	return m, loadData(m.store)
 }
 
 func reloadAfterDelete(s store.SessionStore) tea.Msg {

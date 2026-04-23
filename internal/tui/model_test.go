@@ -51,22 +51,168 @@ func (m *mockStore) DeleteProject(id string) error {
 func (m *mockStore) Close() error { return nil }
 
 func TestModel_Init(t *testing.T) {
-	m := NewModel(&mockStore{})
-	cmd := m.Init()
-	if cmd == nil {
-		t.Fatal("Init() returned nil cmd")
+	factory := func(string) (store.SessionStore, error) { return &mockStore{}, nil }
+	m := NewModel(factory)
+	if m.state != stateMenu {
+		t.Errorf("state = %v, want stateMenu", m.state)
 	}
-	msg := cmd()
-	if _, ok := msg.(dataLoadedMsg); !ok {
-		t.Fatalf("Init() cmd returned %T, want dataLoadedMsg", msg)
+	if m.store != nil {
+		t.Error("expected store to be nil initially")
+	}
+	if m.storeFactory == nil {
+		t.Error("expected storeFactory to be set")
+	}
+	cmd := m.Init()
+	if cmd != nil {
+		t.Errorf("Init() returned %v, want nil", cmd)
 	}
 	if m.sessionPage != 0 {
 		t.Errorf("sessionPage = %d, want 0", m.sessionPage)
 	}
 }
 
+func TestModel_MenuNavigation(t *testing.T) {
+	factory := func(string) (store.SessionStore, error) { return &mockStore{}, nil }
+	m := NewModel(factory)
+
+	tests := []struct {
+		name string
+		key  tea.KeyMsg
+		want int
+	}{
+		{"down moves cursor", tea.KeyMsg{Type: tea.KeyDown}, 1},
+		{"j moves cursor", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}, 1},
+		{"up moves cursor back", tea.KeyMsg{Type: tea.KeyUp}, 0},
+		{"k moves cursor back", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			newM, _ := m.Update(tt.key)
+			model := newM.(Model)
+			if model.menuCursor != tt.want {
+				t.Errorf("menuCursor = %d, want %d", model.menuCursor, tt.want)
+			}
+			m = model
+		})
+	}
+
+	t.Run("up at top stays at 0", func(t *testing.T) {
+		m2 := NewModel(factory)
+		newM, _ := m2.Update(tea.KeyMsg{Type: tea.KeyUp})
+		model := newM.(Model)
+		if model.menuCursor != 0 {
+			t.Errorf("menuCursor = %d, want 0", model.menuCursor)
+		}
+	})
+
+	t.Run("down at bottom stays at last", func(t *testing.T) {
+		m2 := NewModel(factory)
+		m2.menuCursor = 1
+		newM, _ := m2.Update(tea.KeyMsg{Type: tea.KeyDown})
+		model := newM.(Model)
+		if model.menuCursor != 1 {
+			t.Errorf("menuCursor = %d, want 1", model.menuCursor)
+		}
+	})
+}
+
+func TestModel_MenuSelection(t *testing.T) {
+	t.Run("enter selects opencode and loads data", func(t *testing.T) {
+		factory := func(backend string) (store.SessionStore, error) {
+			if backend != "opencode" {
+				t.Errorf("factory called with %q, want opencode", backend)
+			}
+			return &mockStore{}, nil
+		}
+		m := NewModel(factory)
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model := newM.(Model)
+		if model.state != stateLoading {
+			t.Errorf("state = %v, want stateLoading", model.state)
+		}
+		if model.backend != "opencode" {
+			t.Errorf("backend = %q, want opencode", model.backend)
+		}
+		if cmd == nil {
+			t.Fatal("expected loadData command")
+		}
+		msg := cmd()
+		if _, ok := msg.(dataLoadedMsg); !ok {
+			t.Fatalf("expected dataLoadedMsg, got %T", msg)
+		}
+	})
+
+	t.Run("factory error transitions to stateError", func(t *testing.T) {
+		factory := func(string) (store.SessionStore, error) {
+			return nil, errors.New("db not found")
+		}
+		m := NewModel(factory)
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model := newM.(Model)
+		if model.state != stateError {
+			t.Errorf("state = %v, want stateError", model.state)
+		}
+		if model.err == nil || model.err.Error() != "db not found" {
+			t.Errorf("err = %v, want db not found", model.err)
+		}
+	})
+
+	t.Run("enter selects claude and transitions to error when not implemented", func(t *testing.T) {
+		factory := func(backend string) (store.SessionStore, error) {
+			if backend != "claude" {
+				t.Errorf("factory called with %q, want claude", backend)
+			}
+			return nil, errors.New("claude backend not yet implemented")
+		}
+		m := NewModel(factory)
+		m.menuCursor = 1
+		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model := newM.(Model)
+		if model.state != stateError {
+			t.Errorf("state = %v, want stateError", model.state)
+		}
+		if model.backend != "" {
+			t.Errorf("backend = %q, want empty string", model.backend)
+		}
+		if model.err == nil || model.err.Error() != "claude backend not yet implemented" {
+			t.Errorf("err = %v, want claude backend not yet implemented", model.err)
+		}
+		if cmd != nil {
+			t.Error("expected nil command when factory returns error")
+		}
+	})
+}
+
+func TestModel_MenuQuit(t *testing.T) {
+	factory := func(string) (store.SessionStore, error) { return &mockStore{}, nil }
+	m := NewModel(factory)
+
+	tests := []struct {
+		name string
+		key  tea.KeyMsg
+	}{
+		{"q quits from menu", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}}},
+		{"ctrl+c quits from menu", tea.KeyMsg{Type: tea.KeyCtrlC}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, cmd := m.Update(tt.key)
+			if cmd == nil {
+				t.Fatal("expected quit command, got nil")
+			}
+			msg := cmd()
+			if _, ok := msg.(tea.QuitMsg); !ok {
+				t.Fatalf("cmd returned %T, want tea.QuitMsg", msg)
+			}
+		})
+	}
+}
+
 func TestModel_Update_Quit(t *testing.T) {
-	m := NewModel(&mockStore{})
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
+	m.store = &mockStore{}
 	m.state = stateReady
 
 	tests := []struct {
@@ -93,7 +239,8 @@ func TestModel_Update_Quit(t *testing.T) {
 
 func TestModel_Update_DataLoaded(t *testing.T) {
 	mock := &mockStore{}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateLoading
 
 	projects := []store.Project{
@@ -121,7 +268,8 @@ func TestModel_Update_DataLoaded(t *testing.T) {
 
 func TestModel_Update_DataLoaded_ResetsPage(t *testing.T) {
 	mock := &mockStore{}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateLoading
 	m.sessionPage = 5
 
@@ -142,7 +290,8 @@ func TestModel_Update_DataLoaded_ResetsPage(t *testing.T) {
 
 func TestModel_Update_DataLoadedError(t *testing.T) {
 	mock := &mockStore{}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateLoading
 
 	msg := dataLoadedMsg{err: errors.New("db error")}
@@ -170,7 +319,8 @@ func TestModel_NavigateProjects(t *testing.T) {
 			"3": {{ID: "30", Title: "S3"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -209,7 +359,8 @@ func TestModel_NavigateProjects_Bounds(t *testing.T) {
 			{ID: "1", Name: "Project A"},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.selectedProjectID = "1"
@@ -242,7 +393,8 @@ func TestModel_FocusSwitch(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -297,7 +449,8 @@ func TestModel_NavigateSessions(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}, {ID: "12", Title: "S3"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -336,7 +489,8 @@ func TestModel_NavigateSessions_Bounds(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -371,7 +525,8 @@ func TestModel_NavigateSessions_Empty(t *testing.T) {
 			"1": {},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -397,7 +552,8 @@ func TestModel_ToggleSelection_Paginated(t *testing.T) {
 			"1": makeSessions(12),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -424,7 +580,8 @@ func TestModel_ToggleSelection(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -469,7 +626,8 @@ func TestModel_DeleteSingle(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -508,7 +666,8 @@ func TestModel_DeleteSingle_Paginated(t *testing.T) {
 			"1": makeSessions(12),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -543,7 +702,8 @@ func TestModel_BulkDelete(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -582,7 +742,8 @@ func TestModel_ConfirmDelete(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -622,7 +783,8 @@ func TestModel_InitiateProjectDelete(t *testing.T) {
 			{ID: "1", Name: "Project A"},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.selectedProjectID = "1"
@@ -640,7 +802,7 @@ func TestModel_InitiateProjectDelete(t *testing.T) {
 	})
 
 	t.Run("Shift+D ignored when no projects", func(t *testing.T) {
-		m2 := NewModel(&mockStore{})
+		m2 := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
 		m2.state = stateReady
 		m2.allProjects = []store.Project{}
 		m2.focus = focusProjects
@@ -659,7 +821,8 @@ func TestModel_ConfirmDelete_Project(t *testing.T) {
 			{ID: "2", Name: "Project B"},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.selectedProjectID = "1"
@@ -695,7 +858,8 @@ func TestModel_ConfirmDelete_SessionsStillWorks(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -733,7 +897,8 @@ func TestModel_ShiftD_SessionsStillBulkDelete(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -754,7 +919,8 @@ func TestModel_ShiftD_SessionsStillBulkDelete(t *testing.T) {
 }
 
 func TestModel_WindowSize(t *testing.T) {
-	m := NewModel(&mockStore{})
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
+	m.store = &mockStore{}
 	m.state = stateReady
 
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -776,7 +942,8 @@ func TestModel_AutoRemoveEmptyProject(t *testing.T) {
 			"1": {},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -823,7 +990,7 @@ func TestModel_AutoRemoveEmptyProject(t *testing.T) {
 				"1": {{ID: "10", Title: "S1"}},
 			},
 		}
-		m2 := NewModel(mockWithSessions)
+		m2 := NewModel(func(string) (store.SessionStore, error) { return mockWithSessions, nil })
 		m2.state = stateReady
 		m2.allProjects = mockWithSessions.projects
 		m2.allSessions = mockWithSessions.sessions
@@ -850,7 +1017,7 @@ func TestModel_HelperMethods(t *testing.T) {
 			"1": {{ID: "10", Title: "S1"}},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
 	m.selectedProjectID = "1"
@@ -907,7 +1074,8 @@ func TestModel_CurrentPageSessions(t *testing.T) {
 			"1": makeSessions(15),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -971,7 +1139,7 @@ func TestModel_TotalPages(t *testing.T) {
 			"1": makeSessions(25),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
 	m.selectedProjectID = "1"
@@ -1019,7 +1187,8 @@ func TestModel_NextPage(t *testing.T) {
 			"1": makeSessions(25),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -1083,7 +1252,8 @@ func TestModel_PrevPage(t *testing.T) {
 			"1": makeSessions(25),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -1136,7 +1306,8 @@ func TestModel_NavigateSessions_PaginatedBounds(t *testing.T) {
 			"1": makeSessions(12),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -1181,7 +1352,8 @@ func TestModel_PageResetOnProjectSwitch(t *testing.T) {
 			"2": makeSessions(5),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -1225,7 +1397,8 @@ func TestModel_PageResetOnFocusSwitch(t *testing.T) {
 			"1": makeSessions(25),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions

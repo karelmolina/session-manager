@@ -17,14 +17,18 @@ func main() {
 	dbPath := flag.String("db-path", defaultDBPath, "path to the opencode SQLite database")
 	flag.Parse()
 
-	s, err := store.New(*dbPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+	storeFactory := func(backend string) (store.SessionStore, error) {
+		switch backend {
+		case "opencode":
+			return store.New(*dbPath)
+		case "claude":
+			return nil, fmt.Errorf("claude backend is not yet implemented")
+		default:
+			return nil, fmt.Errorf("unsupported backend: %s", backend)
+		}
 	}
-	defer s.Close()
 
-	m := tui.NewModel(s)
+	m := tui.NewModel(storeFactory)
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error running TUI: %v\n", err)

@@ -26,7 +26,8 @@ func TestTeatest_Flow(t *testing.T) {
 		},
 	}
 
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -83,7 +84,8 @@ func TestTeatest_LoadAndQuit(t *testing.T) {
 		},
 	}
 
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -111,8 +113,11 @@ func TestTeatest_InitLoadsData(t *testing.T) {
 		},
 	}
 
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
 	tm := teatest.NewTestModel(t, m)
+
+	// Send Enter to select opencode from the menu
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 
 	// Wait a bit for async load
 	time.Sleep(100 * time.Millisecond)

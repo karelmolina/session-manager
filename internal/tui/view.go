@@ -39,6 +39,8 @@ func displayName(p store.Project) string {
 // View implements bubbletea.Model.
 func (m Model) View() string {
 	switch m.state {
+	case stateMenu:
+		return m.renderMenu()
 	case stateLoading:
 		return "Loading..."
 	case stateError:
@@ -50,6 +52,34 @@ func (m Model) View() string {
 		return m.renderReady()
 	}
 	return ""
+}
+
+func (m Model) renderMenu() string {
+	if m.width == 0 {
+		m.width = 80
+	}
+	if m.height == 0 {
+		m.height = 24
+	}
+
+	backends := []string{"opencode", "claude"}
+
+	var lines []string
+	lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("#BD93F9")).Render(logoASCII))
+	lines = append(lines, "")
+	lines = append(lines, lipgloss.NewStyle().Bold(true).Render("Select a backend:"))
+	lines = append(lines, "")
+
+	for i, b := range backends {
+		cursor := "  "
+		if m.menuCursor == i {
+			cursor = "> "
+		}
+		lines = append(lines, cursor+b)
+	}
+
+	content := strings.Join(lines, "\n")
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
 }
 
 func (m Model) renderReady() string {

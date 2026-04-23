@@ -16,13 +16,21 @@ import (
 var updateGolden = flag.Bool("update-golden", false, "update golden files")
 
 func TestView_Loading(t *testing.T) {
-	m := NewModel(&mockStore{})
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
 	m.state = stateLoading
 	assertGolden(t, "loading", m.View())
 }
 
+func TestView_Menu(t *testing.T) {
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
+	m.width = 80
+	m.height = 24
+	assertGolden(t, "menu", m.View())
+}
+
 func TestView_Empty(t *testing.T) {
-	m := NewModel(&mockStore{})
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
+	m.store = &mockStore{}
 	m.state = stateReady
 	m.allProjects = []store.Project{}
 	m.width = 80
@@ -46,7 +54,8 @@ func TestView_Populated(t *testing.T) {
 			},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -73,7 +82,8 @@ func TestView_PopulatedWithColors(t *testing.T) {
 			},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -85,7 +95,7 @@ func TestView_PopulatedWithColors(t *testing.T) {
 }
 
 func TestView_Error(t *testing.T) {
-	m := NewModel(&mockStore{})
+	m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
 	m.state = stateError
 	m.err = errors.New("database connection failed")
 	assertGolden(t, "error", m.View())
@@ -102,7 +112,8 @@ func TestView_FocusSessions(t *testing.T) {
 			},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -125,7 +136,8 @@ func TestView_SelectedSessions(t *testing.T) {
 			},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -139,7 +151,7 @@ func TestView_SelectedSessions(t *testing.T) {
 
 func TestView_FooterHelpText(t *testing.T) {
 	t.Run("projects focus shows project delete hint", func(t *testing.T) {
-		m := NewModel(&mockStore{})
+		m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
 		m.state = stateReady
 		m.width = 80
 		m.height = 24
@@ -154,7 +166,7 @@ func TestView_FooterHelpText(t *testing.T) {
 	})
 
 	t.Run("sessions focus shows bulk delete hint", func(t *testing.T) {
-		m := NewModel(&mockStore{})
+		m := NewModel(func(string) (store.SessionStore, error) { return &mockStore{}, nil })
 		m.state = stateReady
 		m.width = 80
 		m.height = 24
@@ -178,7 +190,8 @@ func TestView_ConfirmingDelete(t *testing.T) {
 			},
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -200,7 +213,8 @@ func TestView_Paginated(t *testing.T) {
 			"1": makeViewSessions(12),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions
@@ -220,7 +234,8 @@ func TestView_Paginated_Page2(t *testing.T) {
 			"1": makeViewSessions(12),
 		},
 	}
-	m := NewModel(mock)
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
 	m.state = stateReady
 	m.allProjects = mock.projects
 	m.allSessions = mock.sessions

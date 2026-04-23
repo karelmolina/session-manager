@@ -8,7 +8,8 @@ import (
 type state int
 
 const (
-	stateLoading state = iota
+	stateMenu state = iota
+	stateLoading
 	stateReady
 	stateError
 )
@@ -26,6 +27,9 @@ const (
 type Model struct {
 	state             state
 	store             store.SessionStore
+	storeFactory      func(string) (store.SessionStore, error)
+	backend           string
+	menuCursor        int
 	allProjects       []store.Project
 	allSessions       map[string][]store.Session
 	projectCursor     int
@@ -42,11 +46,11 @@ type Model struct {
 	justDeleted       bool
 }
 
-// NewModel creates a new TUI model with the given store.
-func NewModel(s store.SessionStore) Model {
+// NewModel creates a new TUI model with the given store factory.
+func NewModel(factory func(string) (store.SessionStore, error)) Model {
 	return Model{
-		state:            stateLoading,
-		store:            s,
+		state:            stateMenu,
+		storeFactory:     factory,
 		focus:            focusProjects,
 		projectCursor:    0,
 		selectedSessions: make(map[string]bool),
@@ -56,7 +60,7 @@ func NewModel(s store.SessionStore) Model {
 
 // Init implements bubbletea.Model.
 func (m Model) Init() tea.Cmd {
-	return loadData(m.store)
+	return nil
 }
 
 type dataLoadedMsg struct {
