@@ -563,9 +563,9 @@ func TestModel_ToggleSelection_Paginated(t *testing.T) {
 	m.sessionCursor = 0
 
 	t.Run("space selects session on current page", func(t *testing.T) {
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
 		model := newM.(Model)
-		if !model.selectedSessions["s10"] {
+		if !model.selectedSessions["1"]["s10"] {
 			t.Error("expected session 's10' to be selected")
 		}
 	})
@@ -590,26 +590,26 @@ func TestModel_ToggleSelection(t *testing.T) {
 	m.sessionCursor = 1
 
 	t.Run("space selects session", func(t *testing.T) {
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
 		model := newM.(Model)
-		if !model.selectedSessions["11"] {
+		if !model.selectedSessions["1"]["11"] {
 			t.Error("expected session '11' to be selected")
 		}
 	})
 
 	t.Run("space deselects session", func(t *testing.T) {
-		m.selectedSessions["11"] = true
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		m.selectedSessions = map[string]map[string]bool{"1": {"11": true}}
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
 		model := newM.(Model)
-		if model.selectedSessions["11"] {
+		if model.selectedSessions["1"]["11"] {
 			t.Error("expected session '11' to be deselected")
 		}
 	})
 
 	t.Run("space in projects does nothing", func(t *testing.T) {
 		m.focus = focusProjects
-		m.selectedSessions = make(map[string]bool)
-		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+		m.selectedSessions = make(map[string]map[string]bool)
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
 		model := newM.(Model)
 		if len(model.selectedSessions) != 0 {
 			t.Error("expected no selections in projects focus")
@@ -709,7 +709,7 @@ func TestModel_BulkDelete(t *testing.T) {
 	m.allSessions = mock.sessions
 	m.selectedProjectID = "1"
 	m.focus = focusSessions
-	m.selectedSessions = map[string]bool{"10": true, "11": true}
+	m.selectedSessions = map[string]map[string]bool{"1": {"10": true, "11": true}}
 
 	t.Run("D initiates confirmation", func(t *testing.T) {
 		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
@@ -723,7 +723,7 @@ func TestModel_BulkDelete(t *testing.T) {
 	})
 
 	t.Run("D with no selection does nothing", func(t *testing.T) {
-		m.selectedSessions = make(map[string]bool)
+		m.selectedSessions = make(map[string]map[string]bool)
 		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
 		model := newM.(Model)
 		if model.confirmingDelete {
@@ -867,7 +867,7 @@ func TestModel_ConfirmDelete_SessionsStillWorks(t *testing.T) {
 	m.focus = focusSessions
 	m.confirmingDelete = true
 	m.deleteTarget = []string{"10", "11"}
-	m.selectedSessions = map[string]bool{"10": true, "11": true}
+	m.selectedSessions = map[string]map[string]bool{"1": {"10": true, "11": true}}
 
 	t.Run("Y still deletes sessions when confirming bulk delete", func(t *testing.T) {
 		newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
@@ -904,7 +904,7 @@ func TestModel_ShiftD_SessionsStillBulkDelete(t *testing.T) {
 	m.allSessions = mock.sessions
 	m.selectedProjectID = "1"
 	m.focus = focusSessions
-	m.selectedSessions = map[string]bool{"10": true}
+	m.selectedSessions = map[string]map[string]bool{"1": {"10": true}}
 
 	t.Run("Shift+D on sessions still triggers bulk delete", func(t *testing.T) {
 		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
@@ -1045,19 +1045,27 @@ func TestModel_HelperMethods(t *testing.T) {
 
 	t.Run("toggleSelection toggles session", func(t *testing.T) {
 		m.sessionCursor = 0
-		m.selectedSessions = make(map[string]bool)
+		m.selectedSessions = make(map[string]map[string]bool)
 		m.toggleSelection()
-		if !m.selectedSessions["10"] {
+		if !m.selectedSessions["1"]["10"] {
 			t.Error("expected session '10' to be selected")
 		}
 		m.toggleSelection()
-		if m.selectedSessions["10"] {
+		if m.selectedSessions["1"]["10"] {
 			t.Error("expected session '10' to be deselected")
 		}
 	})
 
 	t.Run("clearSelection clears all", func(t *testing.T) {
-		m.selectedSessions = map[string]bool{"10": true}
+		m.selectedSessions = map[string]map[string]bool{"1": {"10": true}}
+		m.clearSelection()
+		if len(m.selectedSessions["1"]) != 0 {
+			t.Error("expected empty selection for project 1")
+		}
+	})
+
+	t.Run("clearSelection clears all", func(t *testing.T) {
+	m.selectedSessions = map[string]map[string]bool{"1": {"10": true}}
 		m.clearSelection()
 		if len(m.selectedSessions) != 0 {
 			t.Error("expected empty selection")
@@ -1428,6 +1436,156 @@ func TestModel_PageResetOnFocusSwitch(t *testing.T) {
 		}
 		if model.sessionCursor != 0 {
 			t.Errorf("sessionCursor = %d, want 0", model.sessionCursor)
+		}
+	})
+}
+
+func TestModel_SelectionPerProject(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}, {ID: "11", Title: "S2"}},
+			"2": {{ID: "20", Title: "S3"}, {ID: "21", Title: "S4"}},
+		},
+	}
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 0
+
+	t.Run("select session in project A", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+		model := newM.(Model)
+		if !model.selectedSessions["1"]["10"] {
+			t.Error("expected session '10' to be selected in project 1")
+		}
+		m = model
+	})
+
+	t.Run("navigate to project B preserves A selection", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		if model.selectedProjectID != "2" {
+			t.Errorf("selectedProjectID = %q, want '2'", model.selectedProjectID)
+		}
+		if !model.selectedSessions["1"]["10"] {
+			t.Error("expected project A session '10' to still be selected")
+		}
+		m = model
+	})
+
+	t.Run("select session in project B", func(t *testing.T) {
+		m.focus = focusSessions
+		m.sessionCursor = 0
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+		model := newM.(Model)
+		if !model.selectedSessions["2"]["20"] {
+			t.Error("expected session '20' to be selected in project 2")
+		}
+		if !model.selectedSessions["1"]["10"] {
+			t.Error("expected project A session '10' to still be selected")
+		}
+		m = model
+	})
+
+	t.Run("navigate back to project A shows preserved selection", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+		model := newM.(Model)
+		if model.selectedProjectID != "1" {
+			t.Errorf("selectedProjectID = %q, want '1'", model.selectedProjectID)
+		}
+		if !model.selectedSessions["1"]["10"] {
+			t.Error("expected project A session '10' to still be selected")
+		}
+		if !model.selectedSessions["2"]["20"] {
+			t.Error("expected project B session '20' to still be selected")
+		}
+	})
+}
+
+func TestModel_SameSessionIDDifferentProjects(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+			{ID: "2", Name: "Project B"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "x", Title: "Session X in A"}},
+			"2": {{ID: "x", Title: "Session X in B"}},
+		},
+	}
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 0
+
+	t.Run("select session 'x' in project A", func(t *testing.T) {
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+		model := newM.(Model)
+		if !model.selectedSessions["1"]["x"] {
+			t.Error("expected session 'x' to be selected in project 1")
+		}
+		if model.selectedSessions["2"]["x"] {
+			t.Error("expected session 'x' NOT to be selected in project 2")
+		}
+		m = model
+	})
+
+	t.Run("toggle session 'x' in project B does not affect A", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+		model := newM.(Model)
+		model.focus = focusSessions
+		model.sessionCursor = 0
+		newM, _ = model.Update(tea.KeyMsg{Type: tea.KeySpace})
+		model = newM.(Model)
+		if !model.selectedSessions["2"]["x"] {
+			t.Error("expected session 'x' to be selected in project 2")
+		}
+		if !model.selectedSessions["1"]["x"] {
+			t.Error("expected session 'x' to still be selected in project 1")
+		}
+	})
+}
+
+func TestModel_SelectProjectClearsOnReSelect(t *testing.T) {
+	mock := &mockStore{
+		projects: []store.Project{
+			{ID: "1", Name: "Project A"},
+		},
+		sessions: map[string][]store.Session{
+			"1": {{ID: "10", Title: "S1"}},
+		},
+	}
+	m := NewModel(func(string) (store.SessionStore, error) { return mock, nil })
+	m.store = mock
+	m.state = stateReady
+	m.allProjects = mock.projects
+	m.allSessions = mock.sessions
+	m.selectedProjectID = "1"
+	m.focus = focusSessions
+	m.sessionCursor = 0
+	m.selectedSessions = map[string]map[string]bool{"1": {"10": true}}
+
+	t.Run("re-selecting same project clears selections", func(t *testing.T) {
+		m.focus = focusProjects
+		newM, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model := newM.(Model)
+		if model.selectedSessions["1"] != nil && len(model.selectedSessions["1"]) > 0 {
+			t.Error("expected project 1 selections to be cleared on re-select")
 		}
 	})
 }

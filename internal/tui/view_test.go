@@ -143,7 +143,7 @@ func TestView_SelectedSessions(t *testing.T) {
 	m.allSessions = mock.sessions
 	m.selectedProjectID = "1"
 	m.focus = focusSessions
-	m.selectedSessions = map[string]bool{"11": true}
+	m.selectedSessions = map[string]map[string]bool{"1": {"11": true}}
 	m.width = 80
 	m.height = 24
 	assertGolden(t, "selected_sessions", m.View())

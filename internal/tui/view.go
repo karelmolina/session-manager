@@ -154,9 +154,9 @@ func (m Model) renderRightPanel(width int) string {
 			if m.focus == focusSessions && m.sessionCursor == i {
 				cursor = "> "
 			}
-			selected := "[ ]"
-			if m.selectedSessions[s.ID] {
-				selected = "[x]"
+			selected := "☐"
+			if m.selectedSessions[m.selectedProjectID] != nil && m.selectedSessions[m.selectedProjectID][s.ID] {
+				selected = "☑"
 			}
 			line := fmt.Sprintf("%s%s %s | %s | Messages: %d",
 				cursor, selected, s.Title,

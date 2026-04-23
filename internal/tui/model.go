@@ -36,7 +36,7 @@ type Model struct {
 	sessionCursor     int
 	focus             focus
 	selectedProjectID string
-	selectedSessions  map[string]bool
+	selectedSessions  map[string]map[string]bool  // projectID -> sessionID -> selected
 	width             int
 	height            int
 	err               error
@@ -53,7 +53,7 @@ func NewModel(factory func(string) (store.SessionStore, error)) Model {
 		storeFactory:     factory,
 		focus:            focusProjects,
 		projectCursor:    0,
-		selectedSessions: make(map[string]bool),
+		selectedSessions: make(map[string]map[string]bool),
 		sessionPage:      0,
 	}
 }
@@ -138,17 +138,40 @@ func (m *Model) toggleSelection() {
 	if m.sessionCursor < 0 || m.sessionCursor >= len(sessions) {
 		return
 	}
-	id := sessions[m.sessionCursor].ID
-	if m.selectedSessions[id] {
-		delete(m.selectedSessions, id)
+	if m.selectedSessions[m.selectedProjectID] == nil {
+		m.selectedSessions[m.selectedProjectID] = make(map[string]bool)
+	}
+	sessionID := sessions[m.sessionCursor].ID
+	if m.selectedSessions[m.selectedProjectID][sessionID] {
+		delete(m.selectedSessions[m.selectedProjectID], sessionID)
 	} else {
-		m.selectedSessions[id] = true
+		m.selectedSessions[m.selectedProjectID][sessionID] = true
 	}
 }
 
-// clearSelection clears all selected sessions.
+// clearSelection clears all selected sessions for the current project.
 func (m *Model) clearSelection() {
-	m.selectedSessions = make(map[string]bool)
+	delete(m.selectedSessions, m.selectedProjectID)
+}
+
+// getSelectedForProject returns the selected sessions for a given project.
+func (m *Model) getSelectedForProject(projectID string) map[string]bool {
+	if m.selectedSessions[projectID] == nil {
+		return make(map[string]bool)
+	}
+	return m.selectedSessions[projectID]
+}
+
+// setSelectedForProject sets the selection state for a session in a given project.
+func (m *Model) setSelectedForProject(projectID, sessionID string, selected bool) {
+	if m.selectedSessions[projectID] == nil {
+		m.selectedSessions[projectID] = make(map[string]bool)
+	}
+	if selected {
+		m.selectedSessions[projectID][sessionID] = true
+	} else {
+		delete(m.selectedSessions[projectID], sessionID)
+	}
 }
 
 // deleteProject deletes the currently selected project and reloads data.

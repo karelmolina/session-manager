@@ -79,47 +79,47 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.selectProject(), nil
 			}
 			return m, nil
-		case tea.KeyRunes:
-			if len(msg.Runes) == 1 {
-				switch msg.Runes[0] {
-				case 'q':
-					return m, tea.Quit
-				case 'j':
-					return m.navigateDown(), nil
-				case 'k':
-					return m.navigateUp(), nil
-				case 'h':
-					return m.switchFocusLeft(), nil
-				case 'l':
-					return m.switchFocusRight(), nil
-				case ' ':
-					if m.focus == focusSessions {
-						m.toggleSelection()
-						return m, nil
-					}
-					return m, nil
-				case 'd':
-					if m.focus == focusSessions {
-						return m.deleteSingleSession()
-					}
-					return m, nil
-				case 'D':
-					if m.focus == focusProjects {
-						return m.initiateProjectDelete()
-					}
-					return m.initiateBulkDelete()
-				case 'n':
-					if m.focus == focusSessions {
-						return m.nextPage(), nil
-					}
-					return m, nil
-				case 'p':
-					if m.focus == focusSessions {
-						return m.prevPage(), nil
-					}
+			case tea.KeySpace:
+				if m.focus == focusSessions {
+					m.toggleSelection()
 					return m, nil
 				}
-			}
+				return m, nil
+			case tea.KeyRunes:
+				if len(msg.Runes) == 1 {
+					switch msg.Runes[0] {
+					case 'q':
+						return m, tea.Quit
+					case 'j':
+						return m.navigateDown(), nil
+					case 'k':
+						return m.navigateUp(), nil
+					case 'h':
+						return m.switchFocusLeft(), nil
+					case 'l':
+						return m.switchFocusRight(), nil
+					case 'd':
+						if m.focus == focusSessions {
+							return m.deleteSingleSession()
+						}
+						return m, nil
+					case 'D':
+						if m.focus == focusProjects {
+							return m.initiateProjectDelete()
+						}
+						return m.initiateBulkDelete()
+					case 'n':
+						if m.focus == focusSessions {
+							return m.nextPage(), nil
+						}
+						return m, nil
+					case 'p':
+						if m.focus == focusSessions {
+							return m.prevPage(), nil
+						}
+						return m, nil
+					}
+				}
 		}
 
 	case tea.WindowSizeMsg:
@@ -178,7 +178,6 @@ func (m Model) navigateUp() Model {
 			m.selectedProjectID = m.allProjects[m.projectCursor].ID
 			m.sessionCursor = 0
 			m.sessionPage = 0
-			m.clearSelection()
 		}
 	case focusSessions:
 		if m.sessionCursor > 0 {
@@ -196,7 +195,6 @@ func (m Model) navigateDown() Model {
 			m.selectedProjectID = m.allProjects[m.projectCursor].ID
 			m.sessionCursor = 0
 			m.sessionPage = 0
-			m.clearSelection()
 		}
 	case focusSessions:
 		sessions := m.currentPageSessions()
@@ -251,10 +249,14 @@ func (m Model) switchFocusLeft() Model {
 
 func (m Model) selectProject() Model {
 	if m.projectCursor >= 0 && m.projectCursor < len(m.allProjects) {
-		m.selectedProjectID = m.allProjects[m.projectCursor].ID
+		newProjectID := m.allProjects[m.projectCursor].ID
+		// Clear selections only if re-selecting the same project
+		if newProjectID == m.selectedProjectID {
+			m.clearSelection()
+		}
+		m.selectedProjectID = newProjectID
 		m.sessionCursor = 0
 		m.sessionPage = 0
-		m.clearSelection()
 	}
 	return m
 }
@@ -275,12 +277,13 @@ func (m Model) deleteSingleSession() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) initiateBulkDelete() (tea.Model, tea.Cmd) {
-	if len(m.selectedSessions) == 0 {
+	selectedForProject := m.getSelectedForProject(m.selectedProjectID)
+	if len(selectedForProject) == 0 {
 		return m, nil
 	}
 	m.confirmingDelete = true
-	m.deleteTarget = make([]string, 0, len(m.selectedSessions))
-	for id := range m.selectedSessions {
+	m.deleteTarget = make([]string, 0, len(selectedForProject))
+	for id := range selectedForProject {
 		m.deleteTarget = append(m.deleteTarget, id)
 	}
 	return m, nil
@@ -298,7 +301,8 @@ func (m Model) initiateProjectDelete() (tea.Model, tea.Cmd) {
 func (m Model) confirmDelete() (tea.Model, tea.Cmd) {
 	m.confirmingDelete = false
 	ids := m.deleteTarget
-	isProjectDelete := len(ids) == 1 && !m.selectedSessions[ids[0]]
+	selectedForProject := m.getSelectedForProject(m.selectedProjectID)
+	isProjectDelete := len(ids) == 1 && !selectedForProject[ids[0]]
 	m.deleteTarget = nil
 	m.clearSelection()
 	m.justDeleted = true
